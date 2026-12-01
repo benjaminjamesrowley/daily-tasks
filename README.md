@@ -1,7 +1,5 @@
 # Obsidian Sample Plugin
 
-### TEST
-
 This is a sample plugin for Obsidian (https://obsidian.md).
 
 This project uses TypeScript to provide type checking and documentation.
