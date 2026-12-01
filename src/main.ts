@@ -1,114 +1,71 @@
-import {
-	Editor,
-	MarkdownView,
-	MarkdownFileInfo,
-	Modal,
-	Notice,
-	Plugin,
-} from 'obsidian';
-import {
-	DEFAULT_SETTINGS,
-	MyPluginSettings,
-	SampleSettingTab,
-} from './settings';
-
-// Remember to rename these classes and interfaces!
+import { Notice, Plugin } from 'obsidian';
 
 export default class MyPlugin extends Plugin {
-	settings!: MyPluginSettings;
 
-	async onload() {
-		await this.loadSettings();
+    async onload() {
 
-		// This creates an icon in the left ribbon.
-		this.addRibbonIcon('dice', 'Sample', (_evt: MouseEvent) => {
-			// Called when the user clicks the icon.
-			new Notice('This is a notice!');
-		});
+        this.addCommand({
+            id: 'read-current-note-date',
+            name: 'Read current note date',
 
-		// This adds a status bar item to the bottom of the app. Does not work on mobile apps.
-		const statusBarItemEl = this.addStatusBarItem();
-		statusBarItemEl.setText('Status bar text');
+            callback: () => {
 
-		// This adds a simple command that can be triggered anywhere
-		this.addCommand({
-			id: 'open-modal-simple',
-			name: 'Open modal (simple)',
-			callback: () => {
-				new SampleModal(this.app).open();
-			},
-		});
-		// This adds an editor command that can perform some operation on the current editor instance
-		this.addCommand({
-			id: 'replace-selected',
-			name: 'Replace selected content',
-			editorCallback: (
-				editor: Editor,
-				_ctx: MarkdownView | MarkdownFileInfo,
-			) => {
-				editor.replaceSelection('Sample editor command');
-			},
-		});
-		// This adds a complex command that can check whether the current state of the app allows execution of the command
-		this.addCommand({
-			id: 'open-modal-complex',
-			name: 'Open modal (complex)',
-			checkCallback: (checking: boolean) => {
-				// Conditions to check
-				const markdownView =
-					this.app.workspace.getActiveViewOfType(MarkdownView);
-				if (markdownView) {
-					// If checking is true, we're simply "checking" if the command can be run.
-					// If checking is false, then we want to actually perform the operation.
-					if (!checking) {
-						new SampleModal(this.app).open();
-					}
+                // Get the currently active file
+                const file = this.app.workspace.getActiveFile();
 
-					// This command will only show up in Command Palette when the check function returns true
-					return true;
-				}
-				return false;
-			},
-		});
+                if (!file) {
+                    new Notice('Error: No active note found.');
+                    return;
+                }
 
-		// This adds a settings tab so the user can configure various aspects of the plugin
-		this.addSettingTab(new SampleSettingTab(this.app, this));
+                // Extract the date from the filename
+				// NOTE: basename excludes ".md"
+                const match = file.basename.match(/^(\d{4})-(\d{2})-(\d{2})/);
 
-		// If the plugin hooks up any global DOM events (on parts of the app that doesn't belong to this plugin)
-		// Using this function will automatically remove the event listener when this plugin is disabled.
-		this.registerDomEvent(activeDocument, 'click', (_evt: MouseEvent) => {
-			new Notice('Click');
-		});
+                if (!match) {
+                    new Notice('Error: Note title does not begin with a valid date (YYYY-MM-DD).');
+                    return;
+                }
 
-		// When registering intervals, this function will automatically clear the interval when the plugin is disabled.
-		this.registerInterval(
-			window.setInterval(() => console.log('setInterval'), 5 * 60 * 1000),
-		);
-	}
+                const [, year, month, day] = match;
 
-	onunload() {}
+                // Validate that the date actually exists
+                const date = new Date(Date.UTC(
+                    Number(year),
+                    Number(month) - 1,
+                    Number(day)
+                ));
 
-	async loadSettings() {
-		this.settings = Object.assign(
-			{},
-			DEFAULT_SETTINGS,
-			(await this.loadData()) as Partial<MyPluginSettings>,
-		);
-	}
+                if (
+                    date.getUTCFullYear() !== Number(year) ||
+                    date.getUTCMonth() !== Number(month) - 1 ||
+                    date.getUTCDate() !== Number(day)
+                ) {
+                    new Notice('Error: Invalid date in note title.');
+                    return;
+                }
 
-	async saveSettings() {
-		await this.saveData(this.settings);
-	}
-}
+                // extract weekday
+				const weekdays = [
+					'Sunday',
+					'Monday',
+					'Tuesday',
+					'Wednesday',
+					'Thursday',
+					'Friday',
+					'Saturday'
+				];
 
-class SampleModal extends Modal {
-	onOpen() {
-		const { contentEl } = this;
-		contentEl.setText('Woah!');
-	}
+				const weekday = weekdays[date.getUTCDay()];
 
-	onClose() {
-		const { contentEl } = this;
-		contentEl.empty();
-	}
+				// Display the extracted date and weekday
+				new Notice(`${year}-${month}-${day} is a ${weekday}`);
+
+            },
+        });
+
+    }
+
+    onunload() {}
+
 }

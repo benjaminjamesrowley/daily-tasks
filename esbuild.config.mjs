@@ -37,7 +37,7 @@ const context = await esbuild.context({
 	logLevel: 'info',
 	sourcemap: prod ? false : 'inline',
 	treeShaking: true,
-	outfile: 'main.js',
+	outfile: `//fsdfs04/users$/b.rowley/Eigene Dateien/Development Vault/Development/.obsidian/plugins/daily-tasks/main.js`,
 	minify: prod,
 });
 
