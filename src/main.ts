@@ -1,8 +1,54 @@
-import { Notice, Plugin } from 'obsidian';
+import { Notice, Plugin, TFile } from 'obsidian';
+
+import {
+    DEFAULT_SETTINGS,
+    DailyTasksSettingTab,
+} from './settings';
+
+import type { MyPluginSettings } from './settings';
+
+import { parseTasks } from './parser';
 
 export default class MyPlugin extends Plugin {
-
+	settings!: MyPluginSettings;
     async onload() {
+		await this.loadSettings();
+		this.addSettingTab(new DailyTasksSettingTab(this.app, this));
+
+		this.addCommand({
+			id: 'read-task-bank',
+			name: 'Read task bank',
+			callback: async () => {
+
+				// get path specified by user in settings
+				const path = this.settings.taskBankPath.trim();
+
+				if (!path) {
+					new Notice('Please select a task bank file in settings.');
+					return;
+				}
+
+				const file = this.app.vault.getAbstractFileByPath(path);
+
+				if (!(file instanceof TFile)) {
+					new Notice(`Could not find task bank file: ${path}`);
+					return;
+				}
+
+				const content = await this.app.vault.read(file);
+
+				const tasks = parseTasks(content);
+
+				if (tasks.length === 0) {
+					new Notice('No unchecked tasks found in task bank.');
+					return;
+				}
+
+				const taskNames = tasks.map(task => task.name).join('\n');
+
+				new Notice(`Found ${tasks.length} tasks:\n${taskNames}`, 8000);
+			},
+		});
 
         this.addCommand({
             id: 'read-current-note-date',
@@ -64,8 +110,20 @@ export default class MyPlugin extends Plugin {
             },
         });
 
-    }
+	}
 
     onunload() {}
+
+	async loadSettings() {
+		this.settings = Object.assign(
+			{},
+			DEFAULT_SETTINGS,
+			(await this.loadData()) as Partial<MyPluginSettings>,
+		);
+	};
+
+	async saveSettings() {
+		await this.saveData(this.settings);
+	};
 
 }
