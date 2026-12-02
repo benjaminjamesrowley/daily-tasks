@@ -1,13 +1,16 @@
 import { Notice, Plugin, TFile } from 'obsidian';
 
 import {
-    DEFAULT_SETTINGS,
+	DEFAULT_SETTINGS,
     DailyTasksSettingTab,
 } from './settings';
 
 import type { MyPluginSettings } from './settings';
+import { RULE_TYPES } from './constants';
 
-import { parseTasks } from './parser';
+import { parseTasks, parseDate, parseCompletedTasks } from './parser';
+import type { Task } from './parser';
+import { isTaskDue } from './scheduler';
 
 export default class MyPlugin extends Plugin {
 	settings!: MyPluginSettings;
@@ -16,11 +19,27 @@ export default class MyPlugin extends Plugin {
 		this.addSettingTab(new DailyTasksSettingTab(this.app, this));
 
 		this.addCommand({
-			id: 'read-task-bank',
-			name: 'Read task bank',
+			id: 'preview-tasks-for-current-note',
+			name: 'Preview tasks for current note',
 			callback: async () => {
 
-				// get path specified by user in settings
+				// Get active note
+				const activeFile = this.app.workspace.getActiveFile();
+
+				if (!activeFile) {
+					new Notice('Error: No active note found.');
+					return;
+				}
+
+				const activeFileName = activeFile.basename;
+
+				const date = parseDate(activeFileName);
+				if (!date) {
+					new Notice('Error: Note title does not begin with a valid date.');
+					return;
+				}
+
+				// Get task bank
 				const path = this.settings.taskBankPath.trim();
 
 				if (!path) {
@@ -35,84 +54,137 @@ export default class MyPlugin extends Plugin {
 					return;
 				}
 
+				// Read and parse tasks
 				const content = await this.app.vault.read(file);
-
 				const tasks = parseTasks(content);
 
+				// Determine which previous dates we need to inspect
+				const requiredDates = new Set<string>();
+				for (const task of tasks) {
+					for (const rule of task.rules) {
+						if (rule.type !== RULE_TYPES.EVERY_N_DAYS) {
+							continue;
+						}
+						for (let i = 1; i <= rule.interval; i++) {
+							const previousDate = new Date(date);
+							previousDate.setUTCDate(date.getUTCDate() - i);
+							requiredDates.add(
+								previousDate.toISOString().slice(0, 10)
+							);
+						}
+					}
+				}
+
+				// Create completion history
+				const completedTasksByDate = new Map<string, Set<string>>();
+				const relevantFiles = this.app.vault.getMarkdownFiles()
+					.filter(file => requiredDates.has(file.basename.slice(0, 10)));
+				// Read only relevant files
+				// Promise.all() allows the reads to run concurrently rather than waiting for each file to finish before starting the next.
+				const previousContents = await Promise.all(
+					relevantFiles.map(async file => ({
+						date: file.basename.slice(0, 10),
+						content: await this.app.vault.read(file),
+					}))
+				);
+
+				// Parse and combine completed tasks
+				for (const previousFile of previousContents) {
+					const completedTasks = parseCompletedTasks(previousFile.content);
+					if (!completedTasksByDate.has(previousFile.date)) {
+						completedTasksByDate.set(previousFile.date, new Set());
+					}
+					const dateTasks = completedTasksByDate.get(previousFile.date)!;
+					for (const task of completedTasks) {
+						dateTasks.add(task);
+					}
+				}
+
 				if (tasks.length === 0) {
-					new Notice('No unchecked tasks found in task bank.');
+					new Notice('No tasks found in task bank.');
 					return;
 				}
 
-				const taskNames = tasks.map(task => task.name).join('\n');
+				const dueTasks = tasks.filter(task =>
+					isTaskDue(task, date, completedTasksByDate)
+				);
 
-				new Notice(`Found ${tasks.length} tasks:\n${taskNames}`, 8000);
+				await this.pasteTasks(activeFile, dueTasks);
 			},
 		});
-
-        this.addCommand({
-            id: 'read-current-note-date',
-            name: 'Read current note date',
-
-            callback: () => {
-
-                // Get the currently active file
-                const file = this.app.workspace.getActiveFile();
-
-                if (!file) {
-                    new Notice('Error: No active note found.');
-                    return;
-                }
-
-                // Extract the date from the filename
-				// NOTE: basename excludes ".md"
-                const match = file.basename.match(/^(\d{4})-(\d{2})-(\d{2})/);
-
-                if (!match) {
-                    new Notice('Error: Note title does not begin with a valid date (YYYY-MM-DD).');
-                    return;
-                }
-
-                const [, year, month, day] = match;
-
-                // Validate that the date actually exists
-                const date = new Date(Date.UTC(
-                    Number(year),
-                    Number(month) - 1,
-                    Number(day)
-                ));
-
-                if (
-                    date.getUTCFullYear() !== Number(year) ||
-                    date.getUTCMonth() !== Number(month) - 1 ||
-                    date.getUTCDate() !== Number(day)
-                ) {
-                    new Notice('Error: Invalid date in note title.');
-                    return;
-                }
-
-                // extract weekday
-				const weekdays = [
-					'Sunday',
-					'Monday',
-					'Tuesday',
-					'Wednesday',
-					'Thursday',
-					'Friday',
-					'Saturday'
-				];
-
-				const weekday = weekdays[date.getUTCDay()];
-
-				// Display the extracted date and weekday
-				new Notice(`${year}-${month}-${day} is a ${weekday}`);
-
-            },
-        });
 
 	}
 
     onunload() {}
+
+	private async pasteTasks(file: TFile, tasks: Task[]): Promise<void> {
+		if (tasks.length === 0) {
+			new Notice('No tasks are due today.');
+			return;
+		}
+
+		let addedCount = 0;
+		let headingFound = false;
+
+		await this.app.vault.process(file, (content) => {
+			const newline = content.includes('\r\n') ? '\r\n' : '\n';
+			const lines = content.split(/\r?\n/);
+
+			// Find task names already present in the document
+			const existingTasks = new Set<string>();
+
+			for (const line of lines) {
+				const match = line.match(/^\s*-\s+\[[ xX]\]\s+(.+?)\s*$/);
+
+				if (match) {
+					existingTasks.add(match[1].trim());
+				}
+			}
+
+			// Prepare new tasks, excluding duplicates
+			const newTaskLines: string[] = [];
+
+			for (const task of tasks) {
+				if (existingTasks.has(task.name)) continue;
+
+				newTaskLines.push(`- [ ] ${task.name}`);
+				existingTasks.add(task.name);
+			}
+
+			addedCount = newTaskLines.length;
+
+			if (newTaskLines.length === 0) return content;
+
+			// If no heading was specified, append to the document
+			const heading = this.settings.pasteUnder.trim();
+
+			if (!heading) {
+				const separator = content.length === 0 || content.endsWith('\n')
+					? ''
+					: newline;
+
+				return content + separator + newTaskLines.join(newline) + newline;
+			}
+
+			// Otherwise, insert immediately below the matching line
+			const headingIndex = lines.findIndex(
+				line => line.trim() === heading
+			);
+
+			if (headingIndex === -1) return content;
+
+			headingFound = true;
+			lines.splice(headingIndex + 1, 0, ...newTaskLines);
+
+			return lines.join(newline);
+		});
+
+		if (this.settings.pasteUnder.trim() && !headingFound) {
+			new Notice(`Could not find "${this.settings.pasteUnder}" in the document.`);
+		} else {
+			new Notice(`Added ${addedCount} task${addedCount === 1 ? '' : 's'}.`);
+		}
+	}
 
 	async loadSettings() {
 		this.settings = Object.assign(

@@ -12,11 +12,13 @@ import type MyPlugin from './main';
 
 export interface MyPluginSettings {
     taskBankPath: string;
+    pasteUnder: string;
 }
 
 
 export const DEFAULT_SETTINGS: MyPluginSettings = {
     taskBankPath: '',
+    pasteUnder: '',
 };
 
 // entry in settings
@@ -59,6 +61,19 @@ export class DailyTasksSettingTab extends PluginSettingTab {
                         ).open();
                     }),
             );
+
+        new Setting(containerEl)
+            .setName('Paste under')
+            .setDesc('The string under which to post the day\'s tasks. Leave blank to paste at the bottom of the document.')
+            .addText((text) =>
+                text
+                    .setPlaceholder('## Daily Tasks')
+                    .setValue(this.plugin.settings.pasteUnder)
+                    .onChange(async (value) => {
+                        this.plugin.settings.pasteUnder = value;
+                        await this.plugin.saveSettings();
+                    }),
+            )
     }
 }
 

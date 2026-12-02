@@ -99,3 +99,48 @@ export function parseTasks(content: string): Task[] {
 
     return tasks;
 }
+
+
+export function parseDate(s: string): Date | null {
+
+    const match = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+    if (!match) {
+        return null;
+    }
+
+    const [, year, month, day] = match;
+
+    const date = new Date(Date.UTC(
+        Number(year),
+        Number(month) - 1,
+        Number(day)
+    ));
+
+    if (
+        date.getUTCFullYear() !== Number(year) ||
+        date.getUTCMonth() !== Number(month) - 1 ||
+        date.getUTCDate() !== Number(day)
+    ) {
+        return null;
+    }
+
+    return date;
+}
+
+
+export function parseCompletedTasks(content: string): string[] {
+    // gets all completed tasks ("- [x]") from a given string
+    const lines = content.split(/\r?\n/);
+    const tasks: string[] = [];
+
+    for (const line of lines) {
+        const match = line.match(/^\s*-\s+\[x\]\s+(.+?)\s*$/i);
+        if (match) {
+            // if "- [ ]" found append everything that comes after
+            tasks.push(match[1]);
+        }
+    }
+
+    return tasks;
+}
