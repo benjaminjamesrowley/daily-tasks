@@ -1,5 +1,7 @@
 import { VALID_DAYS, RULE_TYPES } from './constants';
 
+import { moment } from 'obsidian';
+
 export interface Task {
     name: string;
     rules: RepeatRule[];
@@ -101,54 +103,128 @@ export function parseTasks(content: string): Task[] {
 }
 
 export function parseDate(filename: string, format: string): Date | null {
-    const formats = [
-        'YYYY-MM-DD',
-        'DD-MM-YY',
-        'DD.MM.YYYY',
-        'YYYY_MM_DD',
-    ];
+    // Don't attempt to parse an invalid format
+    if (validateDateFormat(format) !== null) return null;
 
-    if (!formats.includes(format)) return null;
+    // Check whether the format uses a two-digit year
+    const formatWithoutLiterals = format.replace(/\[[^\]]*\]/g, '');
 
-    // Identify the date components in the filename
-    const tokens = format.match(/YYYY|YY|MM|DD/g);
-    if (!tokens) return null;
+    const hasTwoDigitYear = /(^|[^Y])YY([^Y]|$)/.test(formatWithoutLiterals);
 
-    // Build a regular expression from the format
-    const pattern = format
-        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        .replace(/YYYY|YY|MM|DD/g, token =>
-            token === 'YYYY' ? '(\\d{4})' : '(\\d{2})'
-        );
+    // Try progressively longer prefixes of the filename
+    // This allows us to have text after the date without tripping Moment's strict parsing
+    for (let i = 1; i <= filename.length; i++) {
+        const candidate = filename.slice(0, i);
+        const nextCharacter = filename[i];
 
-    const match = filename.match(new RegExp(`^${pattern}(?!\\d)`));
-    if (!match) return null;
+        // Don't accept a partial match in the middle of a word or number
+        if (nextCharacter && /[a-zA-Z0-9]/.test(nextCharacter)) {
+            continue;
+        }
 
-    // Associate the captured values with their respective components
-    const values: Record<string, number> = {};
+        // Attempt strict parsing
+        const parsed = moment(candidate, format, true); // true ensures exact candidate match; avoids unexpected behaviour
 
-    tokens.forEach((token, index) => {
-        values[token] = Number(match[index + 1]);
-    });
+        if (!parsed.isValid()) continue;
 
-    // + 2000 to avoid JS treating 0-99 as 1900s
-    const year = values['YYYY'] ?? ((values['YY'] ?? NaN) + 2000);
-    const month = values['MM'];
-    const day = values['DD'];
+        // Interpret all two-digit years as 2000s
+        if (hasTwoDigitYear && parsed.year() < 2000) {
+            parsed.add(100, 'years');
+        }
 
-    // Validate the date
-    const date = new Date(Date.UTC(year, month - 1, day));
-    if (
-        date.getUTCFullYear() !== year ||
-        date.getUTCMonth() !== month - 1 ||
-        date.getUTCDate() !== day
-    ) {
-        return null;
+        // Return a UTC JavaScript Date
+        return new Date(Date.UTC(
+            parsed.year(),
+            parsed.month(),
+            parsed.date()
+        ));
     }
 
-    return date;
+    return null;
 }
 
+
+export function validateDateFormat(format: string): string | null {
+    const tokens = [
+        'YYYY', 'YY',
+        'MMMM', 'MMM', 'MM', 'M',
+        'dddd', 'ddd',
+        'Do', 'DD', 'D',
+    ];
+
+    const counts: Record<string, number> = {
+        year: 0,
+        month: 0,
+        day: 0,
+        weekday: 0,
+    };
+
+    let i = 0;
+    while (i < format.length) {
+        const char = format[i];
+
+        // Skip literal text enclosed in square brackets
+        if (char === '[') {
+            const closingBracket = format.indexOf(']', i + 1);
+
+            if (closingBracket === -1) {
+                return 'Unclosed square bracket.';
+            }
+
+            i = closingBracket + 1;
+            continue;
+        }
+
+        if (char === ']') {
+            return 'Unexpected closing square bracket.';
+        }
+
+        // Match the next supported token
+        const token = tokens.find(token => format.startsWith(token, i));
+
+        if (token) {
+            if (token === 'YYYY' || token === 'YY') {
+                counts.year++;
+            } else if (['M', 'MM', 'MMM', 'MMMM'].includes(token)) {
+                counts.month++;
+            } else if (['D', 'DD', 'Do'].includes(token)) {
+                counts.day++;
+            } else {
+                counts.weekday++;
+            }
+
+            i += token.length;
+            continue;
+        }
+
+        // Unrecognised letters are unsupported tokens
+        if (/[a-zA-Z]/.test(char)) {
+            return `Unsupported token beginning with "${char}".`;
+        }
+
+        // Punctuation, spaces and other non-letter characters are fine
+        i++;
+    }
+
+    // Check that each required component appears exactly once
+    if (counts.year !== 1) {
+        return 'The format must contain exactly one year token (YYYY or YY).';
+    }
+
+    if (counts.month !== 1) {
+        return 'The format must contain exactly one month token (M, MM, MMM or MMMM).';
+    }
+
+    if (counts.day !== 1) {
+        return 'The format must contain exactly one day token (D, DD or Do).';
+    }
+
+    if (counts.weekday > 1) {
+        return 'The format can contain at most one weekday token (ddd or dddd).';
+    }
+
+    return null;
+}
 
 
 export function parseCompletedTasks(content: string): string[] {

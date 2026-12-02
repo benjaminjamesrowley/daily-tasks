@@ -1,4 +1,4 @@
-import { Notice, Plugin, TFile } from 'obsidian';
+import { Notice, Plugin, TFile, TFolder } from 'obsidian';
 
 import {
 	DEFAULT_SETTINGS,
@@ -77,7 +77,12 @@ export default class MyPlugin extends Plugin {
 
 				// Create completion history
 				const completedTasksByDate = new Map<string, Set<string>>();
+				const targetFolder = this.settings.targetFolder
+				// Find relevant Markdown files
 				const relevantFiles = this.app.vault.getMarkdownFiles()
+					.filter(file =>
+						!targetFolder || file.path.startsWith(`${targetFolder}/`)
+					)
 					.flatMap(file => {
 						const previousDate = parseDate(
 							file.basename,
