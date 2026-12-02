@@ -100,33 +100,55 @@ export function parseTasks(content: string): Task[] {
     return tasks;
 }
 
+export function parseDate(filename: string, format: string): Date | null {
+    const formats = [
+        'YYYY-MM-DD',
+        'DD-MM-YY',
+        'DD.MM.YYYY',
+        'YYYY_MM_DD',
+    ];
 
-export function parseDate(s: string): Date | null {
+    if (!formats.includes(format)) return null;
 
-    const match = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    // Identify the date components in the filename
+    const tokens = format.match(/YYYY|YY|MM|DD/g);
+    if (!tokens) return null;
 
-    if (!match) {
-        return null;
-    }
+    // Build a regular expression from the format
+    const pattern = format
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/YYYY|YY|MM|DD/g, token =>
+            token === 'YYYY' ? '(\\d{4})' : '(\\d{2})'
+        );
 
-    const [, year, month, day] = match;
+    const match = filename.match(new RegExp(`^${pattern}(?!\\d)`));
+    if (!match) return null;
 
-    const date = new Date(Date.UTC(
-        Number(year),
-        Number(month) - 1,
-        Number(day)
-    ));
+    // Associate the captured values with their respective components
+    const values: Record<string, number> = {};
 
+    tokens.forEach((token, index) => {
+        values[token] = Number(match[index + 1]);
+    });
+
+    // + 2000 to avoid JS treating 0-99 as 1900s
+    const year = values['YYYY'] ?? ((values['YY'] ?? NaN) + 2000);
+    const month = values['MM'];
+    const day = values['DD'];
+
+    // Validate the date
+    const date = new Date(Date.UTC(year, month - 1, day));
     if (
-        date.getUTCFullYear() !== Number(year) ||
-        date.getUTCMonth() !== Number(month) - 1 ||
-        date.getUTCDate() !== Number(day)
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCDate() !== day
     ) {
         return null;
     }
 
     return date;
 }
+
 
 
 export function parseCompletedTasks(content: string): string[] {

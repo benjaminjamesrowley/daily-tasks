@@ -13,12 +13,13 @@ import type MyPlugin from './main';
 export interface MyPluginSettings {
     taskBankPath: string;
     pasteUnder: string;
+    dateFormat: string;
 }
-
 
 export const DEFAULT_SETTINGS: MyPluginSettings = {
     taskBankPath: '',
     pasteUnder: '',
+    dateFormat: 'YYYY-MM-DD',
 };
 
 // entry in settings
@@ -71,6 +72,18 @@ export class DailyTasksSettingTab extends PluginSettingTab {
                     .setValue(this.plugin.settings.pasteUnder)
                     .onChange(async (value) => {
                         this.plugin.settings.pasteUnder = value;
+                        await this.plugin.saveSettings();
+                    }),
+            )
+        new Setting(containerEl)
+            .setName('Date format')
+            .setDesc('The date format used at the beginning of daily note filenames.')
+            .addDropdown((dropdown) =>
+                dropdown
+                    .addOptions({'YYYY-MM-DD': 'YYYY-MM-DD', 'DD-MM-YY': 'DD-MM-YY', 'DD.MM.YYYY': 'DD.MM.YYYY', 'YYYY_MM_DD': 'YYYY_MM_DD'})
+                    .setValue(this.plugin.settings.dateFormat)
+                    .onChange(async (value) => {
+                        this.plugin.settings.dateFormat = value;
                         await this.plugin.saveSettings();
                     }),
             )

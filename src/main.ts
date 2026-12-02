@@ -19,8 +19,8 @@ export default class MyPlugin extends Plugin {
 		this.addSettingTab(new DailyTasksSettingTab(this.app, this));
 
 		this.addCommand({
-			id: 'preview-tasks-for-current-note',
-			name: 'Preview tasks for current note',
+			id: 'paste-daily-tasks',
+			name: 'Paste Daily Tasks',
 			callback: async () => {
 
 				// Get active note
@@ -33,7 +33,7 @@ export default class MyPlugin extends Plugin {
 
 				const activeFileName = activeFile.basename;
 
-				const date = parseDate(activeFileName);
+				const date = parseDate(activeFileName, this.settings.dateFormat);
 				if (!date) {
 					new Notice('Error: Note title does not begin with a valid date.');
 					return;
@@ -78,13 +78,23 @@ export default class MyPlugin extends Plugin {
 				// Create completion history
 				const completedTasksByDate = new Map<string, Set<string>>();
 				const relevantFiles = this.app.vault.getMarkdownFiles()
-					.filter(file => requiredDates.has(file.basename.slice(0, 10)));
+					.flatMap(file => {
+						const previousDate = parseDate(
+							file.basename,
+							this.settings.dateFormat
+						);
+						if (!previousDate) return [];
+						const dateString = previousDate.toISOString().slice(0, 10);
+						return requiredDates.has(dateString)
+							? [{ file, date: dateString }]
+							: [];
+					});
 				// Read only relevant files
 				// Promise.all() allows the reads to run concurrently rather than waiting for each file to finish before starting the next.
 				const previousContents = await Promise.all(
-					relevantFiles.map(async file => ({
-						date: file.basename.slice(0, 10),
-						content: await this.app.vault.read(file),
+					relevantFiles.map(async entry => ({
+						date: entry.date,
+						content: await this.app.vault.read(entry.file),
 					}))
 				);
 
@@ -153,7 +163,10 @@ export default class MyPlugin extends Plugin {
 
 			addedCount = newTaskLines.length;
 
-			if (newTaskLines.length === 0) return content;
+			if (newTaskLines.length === 0) {
+				headingFound = true;
+				return content;
+			}
 
 			// If no heading was specified, append to the document
 			const heading = this.settings.pasteUnder.trim();
@@ -172,7 +185,6 @@ export default class MyPlugin extends Plugin {
 			);
 
 			if (headingIndex === -1) return content;
-
 			headingFound = true;
 			lines.splice(headingIndex + 1, 0, ...newTaskLines);
 
